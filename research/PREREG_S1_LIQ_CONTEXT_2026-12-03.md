@@ -48,6 +48,23 @@ bağlamı tam olan **ilk 20** S1 kaydında uyarı oranı %5'in altında veya %80
 kez yeniden ayarlanır, sürüm `v2` olur ve ileri sayım baştan başlar. Rapor bu
 durumu `frequency_out_of_band` olarak işaretler.
 
+## Ek — geçmiş S1 sinyalleriyle ön kalibrasyon (3 Aralık 2026, veri görülmeden yazıldı)
+
+Canlı deneme (38 coin, S1 olmayan anlar) uyarıyı hiç üretmedi (oran 0,89–1,93).
+İleri sayım başlamadan eşikler, sonuca bakılmadan şöyle bir kez ayarlanır:
+
+- Araç: `tools/calibrate_s1_context.py`. Panodaki `data.json`'dan yalnız strateji,
+  sembol ve sinyal mumu zamanı okunur; getiri/hedef/fiyat sonucu alanları okunmaz.
+- Her S1 ailesi sinyali için **sinyal anına kadarki** OI ve 15 dk perp mumlarıyla
+  24 saatlik tahmini denge hesaplanır (Binance OI geçmişi ~30 gün; daha eskisi dışarıda).
+- Aday ızgara: oran ≥ {1,5; 2; 2,5; 3} × yukarı ≥ OI'nin {%1; %2; %3; %5}'i ×
+  yukarı ≥ {100; 250; 500} bin USD.
+- Seçim: uyarı oranı **%25'e en yakın** birleşim; eşitlikte daha sıkı oran, sonra
+  daha yüksek OI yüzdesi, sonra daha yüksek USD tabanı.
+- Seçim v1'den farklıysa sürüm `s1-liq-context-v2` olur; ileri sayım v2'nin tablette
+  çalışmaya başladığı andan başlar. "İlk 20 kayıt" sıklık denetimi v2 için de geçerlidir.
+- Gerekçe: %25 hedefiyle günde ~1,8 S1 sinyalinde 30 uyarılı olay ~2 ayda birikir.
+
 ## Kohort ve ölçüm
 
 - Bu sürüm tablette çalışmaya başladıktan sonra teslim edilen, `s1_context.version =
