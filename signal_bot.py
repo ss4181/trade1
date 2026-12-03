@@ -74,6 +74,7 @@ from notification_delivery import DeliveryOutbox, DeliveryRetryWorker
 from signal_outcomes import hourly_outcome
 import g2_notifications as g2
 import g1_entry
+import s1_liq_context
 import liveness
 import g1_alignment_shadow
 import execution_shadow
@@ -382,6 +383,9 @@ RSI_OVERSOLD = _env("RSI_OVERSOLD", 22.5)       # 20 -> 22.5 (train taramasi; te
 DIVERGENCE_LOOKBACK = _env("DIVERGENCE_LOOKBACK", 60)
 DIVERGENCE_GAP = _env("DIVERGENCE_GAP", 5)
 S1_COOLDOWN_HOURS = _env("S1_COOLDOWN_HOURS", 12)
+# S1 karti icin gunluk uyumsuzluk + tahmini likidasyon baglami (bilgi; filtre degil).
+# Ön kayit: research/PREREG_S1_LIQ_CONTEXT_2026-12-03.md
+S1_CONTEXT_ENABLED = _env("S1_CONTEXT_ENABLED", True, cast=_flag)
 # RSI_OVERBOUGHT kaldirildi: short sinyali her esikte zarardaydi (bkz. REPORT.md)
 
 # --- S2: funding squeeze ---
@@ -2199,6 +2203,8 @@ def scan_symbol(symbol: str, state: ScanState,
                     else "oversold bullish divergence",
             "horizon_hours": 24,
         })
+        if S1_CONTEXT_ENABLED and not snapshot:
+            signals[-1]["s1_context"] = fetch_s1_context(symbol)
 
     # ---- S3: hacim anomalisi, yukari-bar (long momentum) ----
     # Kenar-tetikleme yon gozetmeksizin hacim patlamasi uzerinde calisir
@@ -2323,6 +2329,35 @@ def scan_symbol(symbol: str, state: ScanState,
                     pass
                 sig["ref"] = ref
     return signals
+
+def fetch_s1_context(symbol: str) -> dict:
+    """S1 sinyaline gunluk uyumsuzluk + tahmini likidasyon baglami ekler.
+
+    Yalniz bilgi: hicbir hata sinyali kaybettirmez veya taramayi durdurmaz
+    (429 kapisi aciksa beklemeden 'unavailable' doner).
+    """
+    try:
+        contract = perp_symbol(symbol)
+        bars_needed = max(s1_liq_context.WINDOWS_HOURS) * 4 + 2
+        fut = dict(request_timeout=10, max_retries=1, fail_fast_gate=True)
+        oi = _futures_get("/futures/data/openInterestHist", {
+            "symbol": contract, "period": "15m", "limit": bars_needed}, **fut).json()
+        perp = _futures_get("/fapi/v1/klines", {
+            "symbol": contract, "interval": "15m", "limit": bars_needed}, **fut).json()
+        try:
+            daily = s1_liq_context.parse_klines(_spot_get("/api/v3/klines", {
+                "symbol": symbol, "interval": "1d", "limit": 100}).json())
+        except Exception:                                   # noqa: BLE001
+            daily = []
+        ctx = s1_liq_context.build(s1_liq_context.parse_oi(oi),
+                                   s1_liq_context.parse_klines(perp), daily,
+                                   int(time.time() * 1000))
+        ctx["perp_symbol"] = contract
+        return ctx
+    except Exception as exc:                                # noqa: BLE001
+        return {"version": s1_liq_context.VERSION, "status": "unavailable",
+                "error": type(exc).__name__}
+
 
 def _capture_s2_shadow(symbol, contract, funding):
     """Research capture uses its actual later observation time, never the signal time."""
@@ -2778,6 +2813,7 @@ def _telegram_signal_text(sig: dict) -> str:
         deadline = _deadline_line(sig.get("horizon_hours"))
         if deadline:
             lines.append(deadline)
+        lines += s1_liq_context.card_lines(sig.get("s1_context"))
     lines.append(notification_scorecard.format_html(sig.get("last_five_scorecard")))
     # Saatlik mum kapanışında tetiklenen stratejiler: normal tespit ~1-2 dk.
     hourly = OBSERVE_BASE_OF.get(strategy, strategy).split("+")[0] in ("S1", "S3")

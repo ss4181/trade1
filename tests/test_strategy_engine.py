@@ -78,6 +78,8 @@ class EngineTests(unittest.TestCase):
                 old = oracle()
                 settings = {"DISABLED_STRATEGIES": set(), "EXTENDED_SET": set(),
                             "S2_DERIVATIVES_SHADOW_ENABLED": False,
+                            # S1 baglami yalniz bilgi alani ekler; matematik paritesi disinda.
+                            "S1_CONTEXT_ENABLED": False,
                             "fetch_klines": lambda *a, **k: bars,
                             "fetch_funding": lambda *a, **k: funding,
                             "fetch_futures_price": unavailable if proxy else lambda *a: 100.,
@@ -160,7 +162,7 @@ class EngineTests(unittest.TestCase):
         ref.should_fire = types.MethodType(old["should_fire"], ref)
         actual = bot.ScanState()
         ref_events, actual_events = [], []
-        settings = {"S2_DERIVATIVES_SHADOW_ENABLED": False,
+        settings = {"S2_DERIVATIVES_SHADOW_ENABLED": False, "S1_CONTEXT_ENABLED": False,
                     "DISABLED_STRATEGIES": set(), "EXTENDED_SET": set()}
         with patch.multiple(bot, **settings):
             old.update(settings)
