@@ -1,4 +1,4 @@
-"""Read-only S1 bağlam ileri raporu (s1-liq-context-v1).
+"""Read-only S1 bağlam ileri raporu (s1-liq-context-v2; sürüm s1_liq_context.VERSION'dan).
 
 Frozen by research/PREREG_S1_LIQ_CONTEXT_2026-12-03.md. Ağ, Telegram, emir yok.
 Kaynak: tabletin signals.log (S1 bağlamı) + .price_target_state.json (+%2 sonucu).

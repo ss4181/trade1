@@ -65,6 +65,24 @@ Canlı deneme (38 coin, S1 olmayan anlar) uyarıyı hiç üretmedi (oran 0,89–
   çalışmaya başladığı andan başlar. "İlk 20 kayıt" sıklık denetimi v2 için de geçerlidir.
 - Gerekçe: %25 hedefiyle günde ~1,8 S1 sinyalinde 30 uyarılı olay ~2 ayda birikir.
 
+## Kalibrasyon sonucu (3 Aralık 2026)
+
+- Araç: `tools/calibrate_s1_context.py`, `trade1-data` dalındaki pano `data.json`'u
+  (3 Aralık). Yalnız strateji, sembol ve sinyal zamanı okundu; sonuç alanlarına
+  bakılmadı.
+- Panoda **85** S1 ailesi sinyali (2 Kasım – 3 Aralık). **82**'sinde 24 saatlik denge
+  tam ölçüldü; 3'ünde Binance OI geçmişi alınamadı (~30 günlük sınır).
+- Dağılım (82 ölçüm): oran medyanı 1,16 (%90'lık dilim 1,51); yukarı/OI medyanı
+  %2,95; yukarı medyanı 0,31 mn USD.
+- Kurala göre seçilen: **oran ≥ 1,5 · yukarı ≥ OI'nin %2'si · yukarı ≥ 100 bin USD**
+  → uyarı oranı **4/82 (%4,9)**. OI %1 de aynı oranı verdi; eşitlik kuralıyla daha
+  yüksek %2 seçildi. v1 eşikleri (2 · %3 · 250 bin) bu örnekte hiç uyarı üretmedi.
+- **v2 bu eşiklerle; ileri sayım v2 tablette çalışınca başlar.** Sürüm:
+  `s1-liq-context-v2`. Kohort tanımındaki sürüm alanı buna göre okunur.
+- Kayıt notu: ızgaranın ulaşabildiği en yüksek uyarı oranı %4,9; %25 hedefine
+  yaklaşılamadı. Bu oran, "ilk 20 kayıt" sıklık denetiminin %5 alt sınırının hemen
+  altında. Kural gereği seçim uygulanır; bu not seçimi değiştirmez.
+
 ## Kohort ve ölçüm
 
 - Bu sürüm tablette çalışmaya başladıktan sonra teslim edilen, `s1_context.version =

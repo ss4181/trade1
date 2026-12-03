@@ -1,4 +1,4 @@
-"""S1 bağlamı (s1-liq-context-v1): günlük RSI uyumsuzluğu + tahmini likidasyon dengesi.
+"""S1 bağlamı (s1-liq-context-v2): günlük RSI uyumsuzluğu + tahmini likidasyon dengesi.
 
 Ön kayıt: research/PREREG_S1_LIQ_CONTEXT_2026-12-03.md. S1 koşulunu, eşiklerini veya
 bildirim kapısını DEĞİŞTİRMEZ; yalnız S1 ailesi kartına bilgi satırı ekler ve kayda yazar.
@@ -25,7 +25,7 @@ import math
 
 import strategy_engine as core_engine
 
-VERSION = "s1-liq-context-v1"
+VERSION = "s1-liq-context-v2"
 BAR_MS = 15 * 60_000
 WINDOWS_HOURS = (12, 24, 48)
 PRIMARY_WINDOW_HOURS = 24
@@ -34,10 +34,11 @@ MAINTENANCE = 0.005
 LONG_SHARE = 0.5
 BAND_PCT = 12.0
 MIN_COVERAGE = 0.9
-# Uyarı eşikleri (birincil 24 saatlik pencere):
-MIN_RATIO = 2.0              # aşağı, yukarının en fazla yarısı
-MIN_ABOVE_OI_PCT = 3.0       # yukarı, güncel açık pozisyonun en az %3'ü
-MIN_ABOVE_USD = 250_000.0    # ve en az 250 bin USD
+# Uyarı eşikleri (birincil 24 saatlik pencere). v2: ön kayıttaki kurala göre,
+# sonuca bakmadan geçmiş S1 sinyalleriyle seçildi (v1: 2,0 · %3 · 250 bin).
+MIN_RATIO = 1.5              # aşağı, yukarının en fazla 1/1,5'i
+MIN_ABOVE_OI_PCT = 2.0       # yukarı, güncel açık pozisyonun en az %2'si
+MIN_ABOVE_USD = 100_000.0    # ve en az 100 bin USD
 DAILY_RSI_PERIOD = 14
 DAILY_LOOKBACK = 30
 DAILY_GAP = 3
