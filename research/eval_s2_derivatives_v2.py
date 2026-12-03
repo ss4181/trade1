@@ -121,10 +121,11 @@ def load_rows(root: Path, split: str) -> pd.DataFrame:
     symbols = load_core_symbols(root)
     funding = load_funding(Path(__file__).parent / "funding_cache" /
                            "funding_history.json", symbols)
-    events = build_events(funding)
+    # Exclude the sealed holdout BEFORE any outcome calculation.
+    events = split_rows(build_events(funding), split)
     events = attach_derivatives_features(
         events, load_metrics(root, symbols), funding)
-    return split_rows(attach_outcomes(events, root), split)
+    return attach_outcomes(events, root)
 
 
 def fmt(name: str, result: dict) -> str:

@@ -1,5 +1,10 @@
 # Samsung tablette 7/24 çalıştırma (Termux) — önerilen ücretsiz yol
 
+**13 Ekim demo denemesi:** Ana sinyal botundan ayrı, varsayılan kapalı
+[Binance Futures testnet pilotu](TESTNET_PILOT.md). Yalnız yeni G1 bildirimlerini
+sanal emirle dener; gerçek hesabı veya mevcut pozisyonları yönetmez. Kurulum
+adımlarını dosyalar tablete aktarıldıktan sonra uygula; otomatik boot eklenmedi.
+
 **24 Eylül güncellemesi:** İşlem dışı spot sembolleri taramadan ayırma ve
 ortamda 10 sn kalan kapanış ayarını düzeltme:
 [SPOT_AVAILABILITY_2026-09-24.md](SPOT_AVAILABILITY_2026-09-24.md).
@@ -568,6 +573,21 @@ BINANCE_MARKET_DATA_API_KEY=BURAYA_KENDI_DEGERIN
 Anahtar eklenmezse bot çalışmaya devam eder; global L/S uyumsuzluğu ölçülür,
 fakat top-position eksik olduğundan OI-short build kaydı “tam” sayılmaz.
 
+12 Ekim S2 denetimi: [bulgular ve yapılacaklar](research/S2_REVIEW_2026-10-12.md).
+S2 kayıtlarını botu başlatmadan, bildirim göndermeden kontrol etmek için:
+
+```bash
+python research/audit_s2_forward.py --dir .
+```
+
+Bu araç başarı oranı hesaplamaz. Eksik oranı `UNKNOWN` tutar; anahtarın var
+olması yerine kaydedilmiş gerçek alanların tazeliğini kontrol eder. Tablet ana
+arşivinde yedek manifesti yoksa `source_manifest_verified=false` normaldir;
+PC kopyasının bütünlüğünü ayrıca `backup_verify.py` ile doğrula. Yeni kodun
+tablete aktarılması ve anahtar eklendikten sonra **tek bot kopyasının yeniden
+başlatılması** gerekir; yalnız `.env` dosyasını düzenlemek çalışan süreci
+güncellemez.
+
 Yeni sürümü çektikten sonra bağımlılığı ve botu yenile:
 
 ```bash
@@ -703,7 +723,8 @@ Telegram'ı susturup veri toplamayı sürdürmek için `SHADOW_PUSH_ENABLED=fals
 Bu JSONL dosyalarını silme: anlamlı değerlendirme için en az 3–6 ay ve yeterli
 bağımsız olay günü gerekecek.
 
-G1 likidasyon-proxy araştırmasının veri hazırlığını elle kontrol etmek için:
+G1 likidasyon-proxy araştırmasının veri hazırlığını elle kontrol etmek için
+(13 Ekim denetim kodu tablete aktarıldıktan sonra):
 
 ```bash
 python research/eval_g1_liquidation_proxy.py --dir . --no-download

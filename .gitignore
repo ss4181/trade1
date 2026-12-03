@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+!.env.testnet.example
 
 # calisma ciktilari
 signals.log
@@ -26,6 +27,10 @@ execution_shadow_bars_*.jsonl
 .subscribers.json
 .signal_bot.lock
 .stop-signal-bot
+.testnet_pilot_state.json
+.testnet_pilot_state.json.tmp
+.testnet_pilot_state.lock
+.stop-testnet-pilot
 .server-stack-unavailable
 .watchdog_state.json
 .liveness_state.json

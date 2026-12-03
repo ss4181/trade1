@@ -184,6 +184,33 @@ class ArchivePreparationTests(unittest.TestCase):
             self.assertIn(["klines", "BTCUSDT", "2026-09-07"], plan["jobs"])
             self.assertNotIn(["klines", "BTCUSDT", "2026-09-08"], plan["jobs"])
 
+    def test_s2_uses_perpetual_contract_not_spot_alias(self):
+        event = {"kind": "S2_DERIV_SHADOW", "symbol": "PEPEUSDT",
+                 "contract": "1000PEPEUSDT", "event_time_ms": START + 600_000,
+                 "oi_change_8h": .1}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "shadow_events_test.jsonl").write_text(json.dumps(event))
+            with patch.object(prep, "load_g1_events", side_effect=AssertionError("S2 only")):
+                plan, g1, s2 = prep.build_plan(root, only_s2=True)
+            self.assertEqual(g1, [])
+            self.assertTrue(all(job[1] == "1000PEPEUSDT" for job in plan["jobs"]))
+            context = prep.prepare_context([], s2, [{
+                "job": ["metrics", "1000PEPEUSDT", DAY],
+                "rows": [{"timestamp": START + 300_000,
+                          "sum_toptrader_long_short_ratio": .7}],
+            }])
+        recovered = context["s2_context"][0]
+        self.assertEqual(recovered["symbol"], "PEPEUSDT")
+        self.assertEqual(recovered["contract"], "1000PEPEUSDT")
+        self.assertEqual(recovered["event_id"], f"S2-DERIV|PEPEUSDT|{START + 600_000}")
+        self.assertTrue(recovered["missing_top_recovered"])
+        self.assertEqual(recovered["archive_top_position_ls_ratio"], .7)
+
+    def test_s2_rejects_unsafe_contract(self):
+        with self.assertRaisesRegex(ValueError, "invalid_s2_contract"):
+            prep.s2_contract({"symbol": "PEPEUSDT", "contract": "../private"})
+
     def test_source_unchanged_secret_not_read_and_deterministic_plan(self):
         with tempfile.TemporaryDirectory() as tmp:
             root, output = Path(tmp) / "source", Path(tmp) / "output"

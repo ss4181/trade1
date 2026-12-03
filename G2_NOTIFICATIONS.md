@@ -21,6 +21,14 @@ G2 taraması ve `g2_events_*.jsonl` / `g2_market_*.jsonl` arşivi sürer. Canlı
 karnesi ise yalnız Telegram teslimi doğrulanan olaylarda başladığı için susturulmuşken
 yeni olay eklemez; sonuçlar gerekirse arşivden çevrimdışı ölçülür.
 
+2 Ekim 2026: [G2 1dk/5dk ve TP2/TP3 karşılaştırması](research/G2_MINUTE_REVIEW_2026-10-02.md).
+252 tarihsel olayda çözünürlük sonucu değiştirmedi. TP2 daha sık hedefe ulaştı,
+ortalama getiriyi artırmadı; G2 TP3/SL2 ve kişisel hedef ayarları korunuyor.
+
+Devam araştırması: [48 TP/SL kombinasyonu ve funding dahil karşılaştırma](research/G2_EXIT_SWEEP_2026-10-02.md).
+TP4/SL3 ileri araştırma adayı; canlı G2 hâlâ TP3/SL2. Geçmişe göre aday seçimi
+geleceğe ilişkin güvenilirlik veya otomatik ayar güncellemesi anlamına gelmez.
+
 16 Eylül gecikme incelemesi ve ortak hızlı bildirim güncellemesi:
 [ölçüm, değişiklikler ve tablet adımları](TELEGRAM_LATENCY_AUDIT_2026-09-16.md).
 

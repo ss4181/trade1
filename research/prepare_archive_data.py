@@ -121,6 +121,14 @@ def audit_market(root):
     }
 
 
+def s2_contract(event):
+    """Use the actual perpetual contract (e.g. 1000PEPEUSDT), not spot alias."""
+    contract = event.get("contract") or event.get("performance_symbol") or event.get("symbol")
+    if not isinstance(contract, str) or not SYMBOL.fullmatch(contract):
+        raise ValueError("invalid_s2_contract")
+    return contract
+
+
 def s2_events(root):
     events, seen = [], set()
     for row in read_rows(root, "shadow_events_*.jsonl"):
@@ -130,6 +138,10 @@ def s2_events(root):
         value = row.get("event_time_ms")
         if not SYMBOL.fullmatch(symbol) or not isinstance(value, int) or value <= 0:
             continue
+        try:
+            s2_contract(row)
+        except ValueError:
+            continue
         key = (symbol, value)
         if key not in seen:
             seen.add(key)
@@ -137,8 +149,8 @@ def s2_events(root):
     return sorted(events, key=lambda r: (r["event_time_ms"], r["symbol"]))
 
 
-def build_plan(root):
-    g1, stats = load_g1_events(root)
+def build_plan(root, only_s2=False):
+    g1, stats = ([], {}) if only_s2 else load_g1_events(root)
     # Validate contract names before any URL/path construction.
     g1 = [r for r in g1 if SYMBOL.fullmatch(r["contract"])]
     s2 = s2_events(root)
@@ -146,7 +158,7 @@ def build_plan(root):
     for event in g1:
         jobs.update(("klines", event["contract"], d) for d in event_days(event, 4))
     for event in s2:
-        sym = str(event.get("performance_symbol") or event["symbol"])
+        sym = s2_contract(event)
         stamp = event["event_time_ms"]
         jobs.update(("metrics", sym, d) for d in dates_between(stamp - 8 * HOUR - 900_000, stamp - 1))
         entry = (stamp // HOUR + 1) * HOUR
@@ -365,7 +377,7 @@ def prepare_context(g1, s2, results):
     by_job = {tuple(r["job"]): r for r in results}
     prices = {(s, d): r["rows"] for (k, s, d), r in by_job.items() if k == "klines"}
     windows, recovered = [], []
-    for event in g1 + [{"symbol": r["symbol"], "contract": r.get("performance_symbol") or r["symbol"],
+    for event in g1 + [{"symbol": r["symbol"], "contract": s2_contract(r),
                         "entry_hour": r["event_time_ms"] // HOUR + 1, "strategy": "S2"} for r in s2]:
         strategy = event.get("strategy", "G1")
         horizon = 72 if strategy == "S2" else 4
@@ -376,14 +388,14 @@ def prepare_context(g1, s2, results):
                         "complete": reason is None, "unavailable_reason": reason})
     for event in s2:
         stamp = event["event_time_ms"]
-        symbol = event.get("performance_symbol") or event["symbol"]
-        rows = [row for (k, s, _), r in by_job.items() if k == "metrics" and s == symbol for row in r["rows"]]
+        symbol, contract = event["symbol"], s2_contract(event)
+        rows = [row for (k, s, _), r in by_job.items() if k == "metrics" and s == contract for row in r["rows"]]
         top, at = _metric_before(rows, stamp, "sum_toptrader_long_short_ratio")
         # Only recover the missing field; never invent prior funding timestamps.
         original_top = finite(event.get("top_position_ls_ratio"))
         oi = finite(event.get("oi_change_8h"))
         recovered.append({
-            "event_id": f"S2-DERIV|{symbol}|{stamp}", "symbol": symbol,
+            "event_id": f"S2-DERIV|{symbol}|{stamp}", "symbol": symbol, "contract": contract,
             "event_time_ms": stamp, "classification": "retrospective_backfill_not_forward",
             "original_top_position_ls_ratio": original_top,
             "archive_top_position_ls_ratio": top, "archive_top_position_at_ms": at,
@@ -397,7 +409,7 @@ def prepare_context(g1, s2, results):
             "complete_price_windows": sum(w["complete"] for w in windows)}
 
 
-def run(root, output, download=False, workers=4, rest_fallback=False):
+def run(root, output, download=False, workers=4, rest_fallback=False, only_s2=False):
     root, output = root.resolve(), output.resolve()
     if output == root or root in output.parents or output in root.parents:
         raise ValueError("output_must_be_separate_from_source_archive")
@@ -405,7 +417,7 @@ def run(root, output, download=False, workers=4, rest_fallback=False):
         raise ValueError("source_market_archive_missing")
     paths = sorted(root.glob("market_archive_*.jsonl")) + sorted(root.glob("shadow_events_*.jsonl"))
     before = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
-    plan, g1, s2 = build_plan(root)
+    plan, g1, s2 = build_plan(root, only_s2=only_s2)
     store = PublicStore(output / "cache", download)
     def safe_load(job):
         try:
@@ -427,6 +439,7 @@ def run(root, output, download=False, workers=4, rest_fallback=False):
     report = {**plan, "generated_at_utc": datetime.now(timezone.utc).isoformat(),
               "source_sha256": before, "network_enabled": download,
               "rest_fallback_enabled": rest_fallback,
+              "scope": "s2_only" if only_s2 else "g1_and_s2",
               "download_status": dict(Counter(r["status"] for r in results)),
               "provenance": [{k: v for k, v in r.items() if k != "rows"} for r in results],
               **prepare_context(g1, s2, results),
@@ -449,9 +462,10 @@ def main():
     parser.add_argument("--download", action="store_true", help="Enable official public downloads")
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--rest-fallback", action="store_true", help="Permit labelled REST cache; with --download fetch unpublished last-three-day prices")
+    parser.add_argument("--s2-only", action="store_true", help="Prepare S2 only; do not load G1 events or their price windows")
     args = parser.parse_args()
     try:
-        result = run(args.dir, args.output, args.download, args.workers, args.rest_fallback)
+        result = run(args.dir, args.output, args.download, args.workers, args.rest_fallback, args.s2_only)
     except Exception as exc:
         print(json.dumps({"ok": False, "error_type": type(exc).__name__}))
         return 1

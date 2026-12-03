@@ -5,12 +5,14 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
 
 from research import s2_long_short_common as study
 from research import eval_s2_derivatives_v2 as derivatives
+from research import eval_s2_long_short as long_short
 
 
 class S2LongShortTests(unittest.TestCase):
@@ -135,6 +137,32 @@ class S2LongShortTests(unittest.TestCase):
         _, divergence = derivatives.candidate_masks(
             rows, "FUNDING_LS_DIVERGENCE")
         self.assertEqual(divergence.tolist(), [True, False])
+
+    def test_holdout_events_never_reach_outcome_calculator_during_train(self):
+        events = pd.DataFrame({"symbol": ["AAAUSDT"] * 3,
+                               "event_time": pd.to_datetime([
+                                   "2025-01-01T00:00Z", "2025-12-31T00:00Z",
+                                   "2026-02-01T00:00Z"], utc=True),
+                               "direction": [1, 1, 1]})
+        class OutcomeVisited(Exception):
+            pass
+        def inspect(rows, root):
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows.iloc[0]["event_time"], events.iloc[0]["event_time"])
+            raise OutcomeVisited
+        for module, loader, feature_name in (
+            (derivatives, derivatives.load_rows, "attach_derivatives_features"),
+            (long_short, long_short.evaluate, "attach_long_short"),
+        ):
+            with self.subTest(module=module.__name__), \
+                    patch.object(module, "load_core_symbols", return_value=["AAAUSDT"]), \
+                    patch.object(module, "load_funding", return_value={}), \
+                    patch.object(module, "build_events", return_value=events), \
+                    patch.object(module, "load_metrics", return_value={}), \
+                    patch.object(module, feature_name, side_effect=lambda rows, *a: rows), \
+                    patch.object(module, "attach_outcomes", side_effect=inspect):
+                with self.assertRaises(OutcomeVisited):
+                    loader(Path("unused"), "train")
 
 
 if __name__ == "__main__":

@@ -1,9 +1,38 @@
 # signal_bot — veriyle doğrulanmış kripto sinyal botu
 
+Otomatik emir denemesi için ayrı [Binance Futures testnet pilotu](TESTNET_PILOT.md)
+hazırlandı. Varsayılan kapalı; yalnız yeni G1 v3 olayları, demo 1x ve teyitli
+TP3/SL2. Ana bot hâlâ emir vermez; bu pilot kârlılık veya gerçek para onayı değildir.
+
 Binance spot/perp piyasalarını saatlik tarar, üç stratejiden sinyal üretir.
 Tüm eşikler **24 aylık (2024-07 → 2026-06), 30 sembollü, 1 saatlik** Binance
 verisiyle test edilerek seçildi — metodoloji, tarama tabloları ve gerekçeler:
 [research/REPORT.md](research/REPORT.md).
+
+G2'nin 1 dakikalık fiyat verisiyle ölçüm ve kişisel hedef karşılaştırması:
+[2 Ekim 2026 araştırma sonucu](research/G2_MINUTE_REVIEW_2026-10-02.md).
+TP2/TP3 sonuçları aynı girişlerde karşılaştırıldı; canlı eşik değişikliği yapılmadı.
+
+[G2 TP/SL taraması](research/G2_EXIT_SWEEP_2026-10-02.md): funding dahil 48 ayar;
+TP4/SL3 araştırma adayı seçildi, canlı TP3/SL2 korunuyor.
+
+[Tüm stratejilerde giriş/çıkış araştırması — 2 Ekim 2026](research/ALL_EXECUTION_REVIEW_2026-10-02.md):
+2.870 olayda 5dk fiyat yolları, yeterli örneği olan 6 grupta 144'er giriş/çıkış
+planı karşılaştırıldı. S1/genişletilmiş evren, S3 ve G2 için ileri-test adayları
+var; S2'de sağlam pozitif sonuç yok. Kısmi kâr, takip stopu ve risk tabloları
+raporda. **Yeni OOS değil; canlı TP/SL, sinyaller ve kişisel hedefler değişmedi.**
+
+[G1 güncel giriş denetimi — 3 Ekim 2026](research/G1_LIVE_ENTRY_AUDIT_2026-10-03.md):
+Güncel ardışık beşlinin +%2/+%3 dokunması 1dk veriyle doğrulandı. Bildirim
+referansı ile sonraki erişilebilir giriş aynı değil; mevcut 5dk hedef takibi
+ilk dakikalardaki bazı dokunuşları kaçırıyor. Son 20 olayda giriş/stop
+karşılaştırması ve eski G1 raporunun kapsam düzeltmesi var; **canlı ayar değişmedi**.
+
+[AMD + POC başlangıç testi — 3 Ekim 2026](research/AMD_POC_REPORT_2026-10-03.md):
+24 ayda 89 coin/1s ve 30 coin/15dk, kilitli aralık/POC ve sıralı sweep-onay
+mantığı test edildi. 15dk daha çok aday üretti ama masraf sonrası avantaj
+göstermedi; canlı bildirimlere eklenmedi. Tek parça Pine v6 dosyası ve kullanım
+notları raporda; Pine derleyicisinde çalışma henüz doğrulanmadı.
 
 ## Fable Araştırma Bulguları — stratejiler ve güncel eşikler
 
@@ -654,6 +683,83 @@ ağ erişimi kapalıdır.
 PC/CI test bağımlılıkları `python -m pip install -r requirements-test.txt`
 ile kurulur. Bu liste Parquet motorunu da içerir; tabletteki hafif çalışma
 ortamı için yalnız `requirements.txt` kullanılmaya devam edilir.
+
+## 3 Ekim 2026 — G1 giriş ölçümü ve uzun geçmiş kontrolü
+
+- G1'in saatlik koşulları, eşikleri, evreni ve cooldown'u korunur. Fiyat artık
+  koşul teyidinden sonra alınan **taze best ask** referansıdır; gerçek dolum
+  değildir. Kotasyon yaşı ve spread Telegram/panoda gösterilir. İsteğe bağlı
+  kotasyon isteği 5sn timeout/tek denemeyle sınırlıdır ve 429 kapısını atlamaz.
+- Yeni G1 hedef ölçümü `signal-reference-touch-1m-v2`: doğrulanmış teslimden
+  sonraki ilk **tam** 1dk mumundan başlar. İlk kısmi dakika bilinmiyor. Güncelleme
+  mevcut tarama sıklığında yapılır; 1dk mum, anında/1dk'da bir alarm demek değildir.
+  Taze fiyat alınamaz veya teslimde 30sn'den eskiyse yeni hedef oranına girmez.
+- Eski G1 5m ölçümü saklanır; yeni kohort geldiğinde panoda `G1 · 5m (eski)`
+  ayrı karttır. Yeni config `G1-prereg-2026-10-03-v3-fresh-ask`; eski başarılı
+  kayıtlar yeni "son 5" kartındaki eksik verilerin yerine taşınmaz.
+- Her yeni G1 olayında hemen/5m bekle/15m bekle/5m teyit/15m teyit sabit
+  araştırma girişleri de saklanır. Teyit = önceki kapanmış pencerenin son close'u
+  ilk open'dan büyük; giriş sonraki 1m open. TP3/SL2 ve sinyalin 4h bitişi.
+  Bu deneyler bildirimleri azaltmaz, emir vermez, TP/SL kârını dokunma ile karıştırmaz.
+  İleri rapor: `python research/review_g1_entry_shadow.py`.
+- AMD/POC başlangıç stratejisi 30 kontratın mevcut 5 yıllık 5m/15m/1h geçmişinde
+  tekrar test edildi; maliyet sonrası negatif sonuç nedeniyle canlıya alınmadı.
+  BTC/ETH spot günlük geçmişi 2017'ye kadar doğrulandı; 10 yıl olduğu iddia edilmez.
+
+[Ayrıntılı sonuç ve devralma notları](research/EXTENDED_REVIEW_2026-10-03.md) ·
+[Ön kayıt](research/PREREG_EXTENDED_ENTRY_2026-10-03.md).
+
+PC araştırmasını yeniden üretmek için (Termux'ta büyük arşiv indirmeyin):
+
+```bash
+python -m pip install -r requirements-test.txt
+python research/extended_history.py --download --evaluate --timeframes 1h 15m 5m
+```
+
+Ham ZIP/Parquet, kaynak manifesti, sonuç JSON'ları ve olay JSONL'leri
+`research/data/extended-history-2026-10-03/` altında, git dışında kalır. Yalnız
+bu araştırma çalışma alanında yereldir; tabletteki günlük arşiv yedeğiyle aynı
+şey değildir. Mevcut canlı stratejilere yeni başarı olasılığı atanmaz.
+
+## Tarihsel yükselenler — bugünkü coin listesiyle sınırlı olmayan test
+
+`research/historical_universe.py` resmî arşivin **sayfalı klasör envanterini**
+okur; bugün listeli olmayan ham sözleşmeler de arşivdeyse çalışmaya girer.
+Her kapanmış saatte yalnız geçmiş 24h getirisiyle ilk 10 seçilir. Gelecekte
+en çok yükselen coinleri sonradan seçmek veya yeni coinlerin fiyatını eski
+yıllara doldurmak yasaktır. Yeniden adlandırılan kontratlar birleştirilmez.
+Arşiv varlığı, geçmişteki TRADING durumunun eksiksiz kaydı değildir.
+
+PC'de yeniden üretim (büyük indirmeleri tablette çalıştırmayın):
+
+```bash
+python research/historical_universe.py inventory
+python research/historical_universe.py download --workers 12
+python research/historical_universe.py prepare
+python research/eval_historical_universe.py --workers 4
+python research/historical_g1_metrics.py download --workers 12
+python research/historical_g1_metrics.py evaluate
+```
+
+Tek seferlik tamamını çalıştırmak için `python research/run_historical_review.py`;
+ilerleme için `python research/historical_universe.py status`. Aynı önbelleğe
+iki indirme süreci birlikte başlatmayın. Ayrı bir indirme zaten çalışıyorsa
+pipeline `--await-download` ile yalnız bitiş manifestini bekleyebilir.
+Bu, günlük/haftalık zamanlayıcı değildir ve hiçbir Telegram/emir çağrısı yapmaz.
+
+İlk değerlendirme P0 (ilk-10, 24h >=%5), P1 (+hacim 2x) **kontrollerini** ve
+mevcut AMD/POC adayını saatlik çözünürlükle kıyaslar; bunlar G1 diye sunulmaz.
+G1 için ayrıca checksum doğrulanmış OI/global hesap long-short metrics gerekir.
+TAM saat başı snapshot eşleştirilir, saat sonundaki veri geriye taşınmaz.
+Eksik alan UNKNOWN; hata varken değerlendirme durur. Eksik 404 dönemi başarı
+veya başarısızlık değil, kapsam eksikliğidir. 20/40bp maliyet ve funding
+`not_modeled`; 24h hedef dokunması ile stop-first kâr ayrı anlamdadır.
+
+[Tarihsel evren ön kaydı](research/PREREG_HISTORICAL_GAINERS_2026-10-05.md) ·
+[G1 metrics ek protokolü](research/PREREG_HISTORICAL_G1_METRICS_2026-10-06.md).
+Veri/manifest/sonuçlar `research/data/historical-universe-2026-10-05/` altında
+git dışında kalır. Bu araştırma canlı evreni, eşikleri ve bildirimleri değiştirmez;
+tarihsel kontrol ileri canlı OOS veya otomatik strateji etkinleştirmesi değildir.
 
 ## S1/S3/G2 ileri giriş–çıkış gölge takibi
 

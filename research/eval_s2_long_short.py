@@ -44,10 +44,11 @@ def evaluate(root: Path, split: str) -> dict:
     symbols = load_core_symbols(root)
     funding = load_funding(Path(__file__).parent / "funding_cache" /
                            "funding_history.json", symbols)
-    events = build_events(funding)
+    # Training must not even calculate held-out event returns.
+    events = split_rows(build_events(funding), split)
     events = attach_long_short(events, load_metrics(root, symbols))
     events = attach_outcomes(events, root)
-    rows = split_rows(events, split)
+    rows = events
     coverage = float(rows["long_short_ratio"].notna().mean()) if len(rows) else 0
     priced = rows.dropna(subset=["net_return_pct"])
     matched = priced.dropna(subset=["long_short_ratio"])

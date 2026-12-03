@@ -1,0 +1,319 @@
+//@version=6
+// Research baseline. POC is an OHLCV approximation, not a liquidation map.
+// Commission, Slippage and Initial Capital are editable in Settings > Properties.
+strategy("AMD + Locked POC — Research Baseline", overlay=true, pyramiding=0,
+     initial_capital=10000, commission_type=strategy.commission.percent,
+     commission_value=0.05, slippage=2, margin_long=100, margin_short=100,
+     calc_on_every_tick=false, calc_on_order_fills=true,
+     process_orders_on_close=false, max_bars_back=300,
+     max_boxes_count=300, max_labels_count=500)
+
+int minBars = input.int(12, "Accumulation Min Bars", minval=2, maxval=100, group="Accumulation")
+int maxBars = input.int(30, "Accumulation Max Bars", minval=2, maxval=100, group="Accumulation")
+int atrLength = input.int(14, "ATR Period", minval=2, group="Accumulation")
+float rangeAtr = input.float(2.5, "Maximum Range / ATR", minval=0.1, group="Accumulation")
+float rangePct = input.float(4.0, "Maximum Range Width %", minval=0.1, group="Accumulation")
+int profileRows = input.int(40, "Volume Profile Rows", minval=2, maxval=100, group="Accumulation")
+float sweepAtr = input.float(0.1, "Minimum Sweep Distance / Locked ATR", minval=0.01, group="Setup")
+bool closeInside = input.bool(true, "Require Close Back Inside Range on Sweep Bar", group="Setup")
+int setupValidity = input.int(30, "Maximum Setup Validity Bars", minval=1, group="Setup")
+int sweepValidity = input.int(12, "Maximum Bars After Sweep", minval=1, group="Setup")
+string pocConfirmation = input.string("Close cross", "POC Confirmation",
+     options=["Close cross", "Close beyond after re-entry"], group="Setup")
+string bufferMode = input.string("ATR", "SL Buffer Mode", options=["ATR", "Ticks"], group="Risk")
+float bufferAtr = input.float(0.1, "SL Buffer / Locked ATR", minval=0.01, group="Risk")
+int bufferTicks = input.int(2, "SL Buffer Ticks", minval=1, group="Risk")
+float rr = input.float(2.0, "Risk Reward", minval=0.1, step=0.5, group="Risk")
+string sizing = input.string("Equity risk", "Position Sizing", options=["Equity risk", "Fixed units"], group="Risk")
+float fixedUnits = input.float(1.0, "Fixed Position Size (Units)", minval=0.000001, group="Risk")
+float riskPct = input.float(1.0, "Risk Per Trade % (Estimated at Signal Close)", minval=0.01, maxval=100, group="Risk")
+float exposureCap = input.float(100.0, "Maximum Notional / Equity %", minval=1, maxval=100, group="Risk")
+string directionMode = input.string("Both", "Long / Short / Both", options=["Long", "Short", "Both"], group="Test")
+int startDate = input.time(timestamp("01 Jul 2024 00:00 +0000"), "Backtest Start", group="Test")
+int endDate = input.time(timestamp("01 Jul 2026 00:00 +0000"), "Backtest End (Entry Cutoff)", group="Test")
+bool debug = input.bool(false, "Debug Mode", group="Display")
+
+if barstate.isfirst and (minBars > maxBars or startDate >= endDate)
+    runtime.error("Min Bars <= Max Bars and Backtest Start < End are required.")
+
+f_range(int minimum, int maximum, float volatility, float maxAtr, float maxPct, int since) =>
+    int selected = 0
+    float selectedLow = na
+    float selectedHigh = na
+    float highest = na
+    float lowest = na
+    for lag = 0 to maximum - 1
+        if bar_index >= lag and time[lag] >= since
+            highest := na(highest) ? high[lag] : math.max(highest, high[lag])
+            lowest := na(lowest) ? low[lag] : math.min(lowest, low[lag])
+            int length = lag + 1
+            float width = highest - lowest
+            float middle = (highest + lowest) * 0.5
+            if length >= minimum and width > 0 and middle > 0 and width <= maxAtr * volatility and 100 * width / middle <= maxPct
+                selected := length
+                selectedLow := lowest
+                selectedHigh := highest
+    [selected, selectedLow, selectedHigh]
+
+f_poc(int length, float bottom, float top, int rows) =>
+    array<float> bins = array.new_float(rows, 0.0)
+    float width = (top - bottom) / rows
+    if width > 0
+        for lag = 0 to length - 1
+            float v = math.max(nz(volume[lag], 0.0), 0.0)
+            float candleRange = high[lag] - low[lag]
+            if candleRange == 0
+                int slot = math.min(rows - 1, math.max(0, int(math.floor((low[lag] - bottom) / width))))
+                array.set(bins, slot, array.get(bins, slot) + v)
+            else
+                for slot = 0 to rows - 1
+                    float lower = bottom + slot * width
+                    float upper = bottom + (slot + 1) * width
+                    float overlap = math.max(0.0, math.min(high[lag], upper) - math.max(low[lag], lower))
+                    array.set(bins, slot, array.get(bins, slot) + v * overlap / candleRange)
+    float best = 0.0
+    int winning = 0
+    for slot = 0 to rows - 1
+        float amount = array.get(bins, slot)
+        if amount > best
+            best := amount
+            winning := slot
+    best > 0 and width > 0 ? bottom + (winning + 0.5) * width : na
+
+f_debug(string message, float y, bool enabled) =>
+    if enabled
+        label.new(bar_index, y, message, style=label.style_label_down,
+             color=color.new(color.gray, 15), textcolor=color.white, size=size.tiny)
+
+int SEARCH = 0
+int RANGE = 1
+int REENTRY = 2
+int POC = 3
+int ENTRY_PENDING = 4
+int ACTIVE = 5
+
+var int state = SEARCH
+var float rangeHigh = na
+var float rangeLow = na
+var float lockedPoc = na
+var float lockedAtr = na
+var float extreme = na
+var int rangeBar = na
+var int sweepBar = na
+var int reentryBar = na
+var bool setupLong = false
+var float lockedStop = na
+var float lockedTarget = na
+var float actualEntry = na
+var int orderBar = na
+var int lastLogicBar = na
+var box rangeBox = na
+var int longTrades = 0
+var int shortTrades = 0
+var int seenClosed = 0
+var int lastDownSweep = na
+var int lastUpSweep = na
+var int lastLongSignal = na
+var int lastShortSignal = na
+
+// Always calculate ATR, but never use the fill bar's OHLC for setup decisions.
+// Fill recalculations below use only an earlier frozen stop and the emulator's fill.
+float atr = ta.atr(atrLength)
+bool fillTransition = false
+
+if strategy.closedtrades > seenClosed
+    for tradeIndex = seenClosed to strategy.closedtrades - 1
+        if strategy.closedtrades.size(tradeIndex) > 0
+            longTrades += 1
+        else
+            shortTrades += 1
+    seenClosed := strategy.closedtrades
+    state := SEARCH
+    rangeHigh := na
+    rangeLow := na
+    lockedPoc := na
+    lockedStop := na
+    lockedTarget := na
+    actualEntry := na
+    lastLogicBar := bar_index
+    fillTransition := true
+
+if state == ENTRY_PENDING and strategy.position_size != 0
+    actualEntry := strategy.position_avg_price
+    float fillRisk = setupLong ? actualEntry - lockedStop : lockedStop - actualEntry
+    lockedTarget := actualEntry + (setupLong ? 1.0 : -1.0) * fillRisk * rr
+    state := ACTIVE
+    fillTransition := true
+    if fillRisk <= 0 or lockedTarget <= 0
+        // A next-open gap can invalidate a previously valid stop.
+        // The emulator has already filled; close immediately rather than fake a skipped fill.
+        lockedTarget := na
+        strategy.close(setupLong ? "AMD-L" : "AMD-S", immediately=true, comment="Invalid gap risk")
+    else
+        strategy.exit("AMD-Exit", from_entry=setupLong ? "AMD-L" : "AMD-S",
+             stop=lockedStop, limit=lockedTarget)
+
+if state == ACTIVE and strategy.position_size != 0 and not na(lockedTarget)
+    strategy.exit("AMD-Exit", from_entry=setupLong ? "AMD-L" : "AMD-S",
+         stop=lockedStop, limit=lockedTarget)
+
+if not fillTransition and barstate.isconfirmed and (na(lastLogicBar) or bar_index != lastLogicBar)
+    lastLogicBar := bar_index
+    bool inWindow = time >= startDate and time_close < endDate
+    bool timeGap = timeframe.isintraday and not na(time[1]) and time - time[1] != timeframe.in_seconds() * 1000
+    bool resetSetup = false
+    string resetReason = ""
+    // A rejected/unfilled emulator order must not leave an old setup alive.
+    if state == ENTRY_PENDING and strategy.position_size == 0 and bar_index > orderBar + 1
+        strategy.cancel_all()
+        resetSetup := true
+        resetReason := "ORDER NOT FILLED"
+    else if strategy.position_size == 0 and state != ENTRY_PENDING
+        if not inWindow
+            resetSetup := true
+            resetReason := "OUTSIDE ENTRY WINDOW"
+        else if timeGap
+            resetSetup := true
+            resetReason := "DATA GAP"
+        else if state == SEARCH and not na(atr) and atr > 0
+            [foundLength, foundLow, foundHigh] = f_range(minBars, maxBars, atr, rangeAtr, rangePct, startDate)
+            if foundLength > 0
+                float computedPoc = f_poc(foundLength, foundLow, foundHigh, profileRows)
+                if not na(computedPoc)
+                    rangeHigh := foundHigh
+                    rangeLow := foundLow
+                    lockedPoc := computedPoc
+                    lockedAtr := atr
+                    rangeBar := bar_index
+                    sweepBar := na
+                    reentryBar := na
+                    extreme := na
+                    rangeBox := box.new(bar_index - foundLength + 1, rangeHigh, bar_index, rangeLow,
+                         border_color=color.new(color.blue, 35), bgcolor=color.new(color.blue, 90))
+                    state := RANGE
+                    f_debug("ACCUMULATION FOUND", high, debug)
+        else if state != SEARCH
+            if bar_index - rangeBar > setupValidity or (not na(sweepBar) and bar_index - sweepBar > sweepValidity)
+                resetSetup := true
+                resetReason := "SETUP EXPIRED"
+            else
+                bool down = low < rangeLow - sweepAtr * lockedAtr
+                bool up = high > rangeHigh + sweepAtr * lockedAtr
+                bool inside = close >= rangeLow and close <= rangeHigh
+                if down and up
+                    resetSetup := true
+                    resetReason := "AMBIGUOUS DOUBLE SWEEP"
+                else if state == RANGE
+                    if down or up
+                        if closeInside and not inside
+                            resetSetup := true
+                            resetReason := "SWEEP CLOSE OUTSIDE"
+                        else
+                            setupLong := down
+                            extreme := down ? low : high
+                            sweepBar := bar_index
+                            if down
+                                lastDownSweep := bar_index
+                            else
+                                lastUpSweep := bar_index
+                            f_debug(down ? "DOWNSIDE SWEEP" : "UPSIDE SWEEP", high, debug)
+                            if inside
+                                reentryBar := bar_index
+                                state := POC
+                            else
+                                state := REENTRY
+                else
+                    extreme := setupLong ? math.min(extreme, low) : math.max(extreme, high)
+                    if state == REENTRY
+                        if inside
+                            reentryBar := bar_index
+                            state := POC
+                            f_debug("RANGE RE-ENTRY", high, debug)
+                    else if state == POC and bar_index > reentryBar
+                        bool crossed = setupLong ? close > lockedPoc and close[1] <= lockedPoc : close < lockedPoc and close[1] >= lockedPoc
+                        bool beyond = setupLong ? close > lockedPoc : close < lockedPoc
+                        bool confirmed = pocConfirmation == "Close cross" ? crossed : beyond
+                        if confirmed
+                            bool permitted = directionMode == "Both" or directionMode == (setupLong ? "Long" : "Short")
+                            float buffer = bufferMode == "ATR" ? bufferAtr * lockedAtr : bufferTicks * syminfo.mintick
+                            float stopCandidate = extreme + (setupLong ? -buffer : buffer)
+                            float plannedRisk = setupLong ? close - stopCandidate : stopCandidate - close
+                            float pointValue = syminfo.pointvalue
+                            float riskCash = strategy.equity * riskPct / 100.0
+                            float rawQty = sizing == "Fixed units" ? fixedUnits : riskCash / math.max(plannedRisk * pointValue, 1e-12)
+                            float maxQty = strategy.equity * exposureCap / 100.0 / math.max(close * pointValue, 1e-12)
+                            float unitStep = syminfo.mincontract > 0 ? syminfo.mincontract : 1e-8
+                            float qty = math.floor(math.min(rawQty, maxQty) / unitStep) * unitStep
+                            if permitted and stopCandidate > 0 and plannedRisk > 0 and qty > 0
+                                lockedStop := stopCandidate
+                                lockedTarget := na
+                                orderBar := bar_index
+                                state := ENTRY_PENDING
+                                if setupLong
+                                    lastLongSignal := bar_index
+                                else
+                                    lastShortSignal := bar_index
+                                strategy.entry(setupLong ? "AMD-L" : "AMD-S", setupLong ? strategy.long : strategy.short, qty=qty)
+                                f_debug(setupLong ? "POC RECLAIM / LONG SIGNAL" : "POC LOSS / SHORT SIGNAL", high, debug)
+                            else
+                                resetSetup := true
+                                resetReason := "DIRECTION / SIZE / STOP INVALID"
+    if resetSetup
+        if debug and state != SEARCH
+            f_debug(resetReason, high, true)
+        state := SEARCH
+        rangeHigh := na
+        rangeLow := na
+        lockedPoc := na
+        lockedAtr := na
+        extreme := na
+        sweepBar := na
+        reentryBar := na
+        lockedStop := na
+        lockedTarget := na
+        actualEntry := na
+    if not na(rangeBox) and state != SEARCH
+        box.set_right(rangeBox, bar_index)
+
+plot(rangeHigh, "Accumulation High", color=color.blue, style=plot.style_linebr)
+plot(rangeLow, "Accumulation Low", color=color.blue, style=plot.style_linebr)
+plot(lockedPoc, "Locked approximate POC", color=color.orange, linewidth=2, style=plot.style_linebr)
+plot(lockedStop, "Locked Stop", color=color.red, linewidth=2, style=plot.style_linebr)
+plot(lockedTarget, "Locked RR Target", color=color.green, linewidth=2, style=plot.style_linebr)
+plot(actualEntry, "Emulator Entry", color=color.white, style=plot.style_linebr)
+plotshape(bar_index == lastDownSweep, "Downside sweep", shape.triangleup, location.belowbar, color.lime, size=size.tiny)
+plotshape(bar_index == lastUpSweep, "Upside sweep", shape.triangledown, location.abovebar, color.red, size=size.tiny)
+plotshape(bar_index == lastLongSignal, "Long confirmation", shape.labelup, location.belowbar, color.green, text="L", size=size.tiny)
+plotshape(bar_index == lastShortSignal, "Short confirmation", shape.labeldown, location.abovebar, color.maroon, text="S", size=size.tiny)
+
+var table panel = table.new(position.top_right, 2, 13, bgcolor=color.new(color.black, 15))
+if barstate.islast
+    float winRate = strategy.closedtrades > 0 ? 100.0 * strategy.wintrades / strategy.closedtrades : na
+    float profitFactor = strategy.grossloss != 0 ? strategy.grossprofit / math.abs(strategy.grossloss) : na
+    float averageTrade = strategy.closedtrades > 0 ? strategy.netprofit / strategy.closedtrades : na
+    table.cell(panel, 0, 0, "AMD / approximate POC", text_color=color.orange)
+    table.cell(panel, 1, 0, "Research baseline", text_color=color.orange)
+    table.cell(panel, 0, 1, "Closed / open", text_color=color.white)
+    table.cell(panel, 1, 1, str.tostring(strategy.closedtrades) + " / " + str.tostring(strategy.opentrades), text_color=color.white)
+    table.cell(panel, 0, 2, "Winning / losing", text_color=color.white)
+    table.cell(panel, 1, 2, str.tostring(strategy.wintrades) + " / " + str.tostring(strategy.losstrades), text_color=color.white)
+    table.cell(panel, 0, 3, "Win rate %", text_color=color.white)
+    table.cell(panel, 1, 3, str.tostring(winRate, "#.##"), text_color=color.white)
+    table.cell(panel, 0, 4, "Net profit (account ccy)", text_color=color.white)
+    table.cell(panel, 1, 4, str.tostring(strategy.netprofit, "#.##"), text_color=color.white)
+    table.cell(panel, 0, 5, "Profit factor", text_color=color.white)
+    table.cell(panel, 1, 5, str.tostring(profitFactor, "#.##"), text_color=color.white)
+    table.cell(panel, 0, 6, "Average trade", text_color=color.white)
+    table.cell(panel, 1, 6, str.tostring(averageTrade, "#.##"), text_color=color.white)
+    table.cell(panel, 0, 7, "Max drawdown (account ccy)", text_color=color.white)
+    table.cell(panel, 1, 7, str.tostring(strategy.max_drawdown, "#.##"), text_color=color.white)
+    table.cell(panel, 0, 8, "Closed long / short", text_color=color.white)
+    table.cell(panel, 1, 8, str.tostring(longTrades) + " / " + str.tostring(shortTrades), text_color=color.white)
+    table.cell(panel, 0, 9, "State", text_color=color.white)
+    table.cell(panel, 1, 9, str.tostring(state), text_color=color.white)
+    table.cell(panel, 0, 10, "Sizing risk is pre-fill estimate", text_color=color.yellow)
+    table.cell(panel, 1, 10, "Gap / cap change actual risk", text_color=color.yellow)
+    table.cell(panel, 0, 11, "Funding", text_color=color.yellow)
+    table.cell(panel, 1, 11, "Not modeled", text_color=color.yellow)
+    table.cell(panel, 0, 12, "Entry cutoff / exits", text_color=color.white)
+    table.cell(panel, 1, 12, "Existing brackets remain active", text_color=color.white)
