@@ -48,6 +48,41 @@ bağlamı tam olan **ilk 20** S1 kaydında uyarı oranı %5'in altında veya %80
 kez yeniden ayarlanır, sürüm `v2` olur ve ileri sayım baştan başlar. Rapor bu
 durumu `frequency_out_of_band` olarak işaretler.
 
+## Ek — geçmiş S1 sinyalleriyle ön kalibrasyon (3 Aralık 2026, veri görülmeden yazıldı)
+
+Canlı deneme (38 coin, S1 olmayan anlar) uyarıyı hiç üretmedi (oran 0,89–1,93).
+İleri sayım başlamadan eşikler, sonuca bakılmadan şöyle bir kez ayarlanır:
+
+- Araç: `tools/calibrate_s1_context.py`. Panodaki `data.json`'dan yalnız strateji,
+  sembol ve sinyal mumu zamanı okunur; getiri/hedef/fiyat sonucu alanları okunmaz.
+- Her S1 ailesi sinyali için **sinyal anına kadarki** OI ve 15 dk perp mumlarıyla
+  24 saatlik tahmini denge hesaplanır (Binance OI geçmişi ~30 gün; daha eskisi dışarıda).
+- Aday ızgara: oran ≥ {1,5; 2; 2,5; 3} × yukarı ≥ OI'nin {%1; %2; %3; %5}'i ×
+  yukarı ≥ {100; 250; 500} bin USD.
+- Seçim: uyarı oranı **%25'e en yakın** birleşim; eşitlikte daha sıkı oran, sonra
+  daha yüksek OI yüzdesi, sonra daha yüksek USD tabanı.
+- Seçim v1'den farklıysa sürüm `s1-liq-context-v2` olur; ileri sayım v2'nin tablette
+  çalışmaya başladığı andan başlar. "İlk 20 kayıt" sıklık denetimi v2 için de geçerlidir.
+- Gerekçe: %25 hedefiyle günde ~1,8 S1 sinyalinde 30 uyarılı olay ~2 ayda birikir.
+
+## Kalibrasyon sonucu (3 Aralık 2026)
+
+- Araç: `tools/calibrate_s1_context.py`, `trade1-data` dalındaki pano `data.json`'u
+  (3 Aralık). Yalnız strateji, sembol ve sinyal zamanı okundu; sonuç alanlarına
+  bakılmadı.
+- Panoda **85** S1 ailesi sinyali (2 Kasım – 3 Aralık). **82**'sinde 24 saatlik denge
+  tam ölçüldü; 3'ünde Binance OI geçmişi alınamadı (~30 günlük sınır).
+- Dağılım (82 ölçüm): oran medyanı 1,16 (%90'lık dilim 1,51); yukarı/OI medyanı
+  %2,95; yukarı medyanı 0,31 mn USD.
+- Kurala göre seçilen: **oran ≥ 1,5 · yukarı ≥ OI'nin %2'si · yukarı ≥ 100 bin USD**
+  → uyarı oranı **4/82 (%4,9)**. OI %1 de aynı oranı verdi; eşitlik kuralıyla daha
+  yüksek %2 seçildi. v1 eşikleri (2 · %3 · 250 bin) bu örnekte hiç uyarı üretmedi.
+- **v2 bu eşiklerle; ileri sayım v2 tablette çalışınca başlar.** Sürüm:
+  `s1-liq-context-v2`. Kohort tanımındaki sürüm alanı buna göre okunur.
+- Kayıt notu: ızgaranın ulaşabildiği en yüksek uyarı oranı %4,9; %25 hedefine
+  yaklaşılamadı. Bu oran, "ilk 20 kayıt" sıklık denetiminin %5 alt sınırının hemen
+  altında. Kural gereği seçim uygulanır; bu not seçimi değiştirmez.
+
 ## Kohort ve ölçüm
 
 - Bu sürüm tablette çalışmaya başladıktan sonra teslim edilen, `s1_context.version =

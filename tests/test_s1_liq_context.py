@@ -1,4 +1,4 @@
-"""S1 bağlamı (s1-liq-context-v1): likidasyon modeli, günlük uyumsuzluk, kart. Offline."""
+"""S1 bağlamı (s1-liq-context-v2): likidasyon modeli, günlük uyumsuzluk, kart. Offline."""
 import sys
 import unittest
 from pathlib import Path
@@ -63,12 +63,18 @@ class ModelTests(unittest.TestCase):
         self.assertFalse(ctx.liquidation_window([], [], NOW, 24)["complete"])
 
     def test_alert_thresholds(self):
+        # v2: oran ≥ 1,5 · yukarı ≥ OI'nin %2'si · yukarı ≥ 100 bin USD
         base = {"complete": True, "above_usd": 1_000_000, "below_usd": 400_000,
                 "above_oi_pct": 5.0}
         self.assertTrue(ctx.liquidation_alert(base))
-        self.assertFalse(ctx.liquidation_alert({**base, "below_usd": 600_000}))   # oran < 2
-        self.assertFalse(ctx.liquidation_alert({**base, "above_oi_pct": 2.0}))    # OI'nin %3'ü altı
-        self.assertFalse(ctx.liquidation_alert({**base, "above_usd": 200_000, "below_usd": 0}))
+        self.assertTrue(ctx.liquidation_alert({**base, "below_usd": 650_000}))    # oran 1,54
+        self.assertFalse(ctx.liquidation_alert({**base, "below_usd": 700_000}))   # oran 1,43 < 1,5
+        self.assertTrue(ctx.liquidation_alert(
+            {**base, "above_usd": 1_500_000, "below_usd": 1_000_000}))            # tam 1,5
+        self.assertTrue(ctx.liquidation_alert({**base, "above_oi_pct": 2.0}))     # tam %2
+        self.assertFalse(ctx.liquidation_alert({**base, "above_oi_pct": 1.9}))    # OI'nin %2'si altı
+        self.assertTrue(ctx.liquidation_alert({**base, "above_usd": 100_000, "below_usd": 0}))
+        self.assertFalse(ctx.liquidation_alert({**base, "above_usd": 90_000, "below_usd": 0}))
         self.assertTrue(ctx.liquidation_alert({**base, "below_usd": 0}))
 
 
